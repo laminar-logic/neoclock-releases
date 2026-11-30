@@ -1,9 +1,9 @@
-ed25519 k1 c4e6c909a8ff18ad12203f5b3d9beb09000b6872930e80317442593cb3e52aadf286468643e2141f83d525dc5931e74f2b47f89034e216f96f9d1a8980ff0c01
+ed25519 k1 9b15a998b51270433c4f0aa9747f0a47fba2b24a16a90fb0ec4f4ab5865aca7c6cf82bbad5ad01b69d0b24359e26efeaaf05d4bc1859d691adb3827cd4b9ae0c
 {
   "format": 1,
-  "version": 4,
-  "label": "Updater 2",
-  "source": "9c8591e",
+  "version": 5,
+  "label": "Updater 3",
+  "source": "c15910b",
   "board": "ESP32_GENERIC_C3",
   "mpy": "6.3",
   "needs_updater": 1,
@@ -75,7 +75,7 @@ ed25519 k1 c4e6c909a8ff18ad12203f5b3d9beb09000b6872930e80317442593cb3e52aadf2864
     }
   ],
   "updater": {
-    "version": 2,
+    "version": 3,
     "files": [
       {
         "path": "ed25519.mpy",
@@ -84,8 +84,8 @@ ed25519 k1 c4e6c909a8ff18ad12203f5b3d9beb09000b6872930e80317442593cb3e52aadf2864
       },
       {
         "path": "updater.mpy",
-        "size": 5605,
-        "sha256": "b4f1286336df6b2e915e878efae51c068ef3925c40ba47bf43940e714a3d44b2"
+        "size": 5656,
+        "sha256": "e578c573420a01c666c6c2fe2f1195549c98b93b5c20d4938459547ca6e16302"
       }
     ]
   }
