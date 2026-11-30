@@ -1,0 +1,550 @@
+"""The clock. Runs at power-up: joins WiFi, gets the time by NTP, and renders the face on both
+rings. asyncio tasks share the board: render() draws a frame every FRAME_MS, keep_time() looks
+after WiFi and syncs the clock now and then, watch_link() checks the network can still be
+reached, persist() saves settings changes once they settle, health() watches for trouble, and the
+settings page (web.py) answers on port 80, with readings for monitoring at /metrics. Once synced
+the clock carries on if WiFi drops.
+
+Nothing is meant to leave the clock stuck. health() feeds a hardware watchdog only while the
+render loop and the page's accept loop are both running, and restarts the board if the system
+heap that WiFi depends on runs short (see web.py for why it can). A crash restarts it too.
+watch_link() rejoins WiFi, and restarts the board if that doesn't help, when the router stops
+answering, since isconnected() can stay true with the clock off the network (link.py, #24). The
+time goes into the RTC at each sync and before a planned restart, and the RTC carries on through
+a reset, so the face comes back at the right time at once rather than waiting for NTP.
+
+With no WiFi details saved, or after SETUP_AFTER failed attempts in a row, the clock opens its
+own network, NeoClock-setup (password "neoclock"), where any web page leads to the settings
+page. It closes again once the clock is back on WiFi. Ctrl+C stops it.
+"""
+
+import asyncio
+import gc
+import os
+import sys
+import time
+
+import esp32
+import machine
+from machine import Pin
+from neopixel import NeoPixel
+
+import clockface
+import dns
+import json
+import link
+import net
+import settings as store
+import strips
+import timekeeping
+import web
+
+OUTER_PIN = 4  # 60 LEDs; the rings are on separate data lines (#20)
+INNER_PIN = 3  # 24 LEDs
+
+FRAME_MS = 25  # 40 frames a second
+NTP_HOST = "pool.ntp.org"
+RESYNC_MS = 3600000  # hourly once synced
+RETRY_MS = 30000  # until the first sync, or after a failure
+STATS_MS = 10000  # how often render() reports frame times
+SETUP_AFTER = 3  # failed WiFi attempts in a row that open the setup network
+SETUP_CLOSE_MS = 15000  # once on WiFi, how long the setup network stays up for the phone
+SAVE_DELAY_MS = 2000  # settings are written to flash once they've stopped changing for this long,
+SAVE_LATEST_MS = 10000  # or once the oldest unsaved change is this old, if they keep changing
+HEALTH_MS = 5000  # how often health() checks
+WATCHDOG_MS = 30000  # restarts the board if health() hasn't fed it in this long
+STALLED_MS = 20000  # the render or accept loop counts as stopped after this long without running
+# WiFi and the network stack allocate from the system heap. Measured on the board: with nothing
+# going wrong the largest free block stays at 14 KB or more; when the clock fell off the network
+# it was 1-3 KB, and stayed there. Heavy use of the page also takes it that low for a while, in
+# network buffers that come back once the requests are answered: six simulated browsers at once
+# kept it bouncing between 1 and 12 KB. What tells them apart is that once the clock is off the
+# network, nothing is served. So the clock restarts after LOW_HEAP_CHECKS short checks in a row
+# with the page quiet (fewer than BUSY_REQUESTS answered since the last check), or after
+# LOW_HEAP_BUSY_CHECKS in a row however busy it is.
+LOW_SYSTEM_HEAP = 6144
+LOW_HEAP_CHECKS = 3  # 15 s: when it happens, it doesn't get better by itself
+LOW_HEAP_BUSY_CHECKS = 24  # 2 min
+BUSY_REQUESTS = 3  # in a check's 5 s; monitoring reads /metrics every 15 s or so
+RESTART_NOTE = "restart.txt"  # why the clock last restarted itself, for the status rows
+EPOCH_S = 946684800 if time.gmtime(0)[0] == 2000 else 0  # the ESP32's time() counts from 2000
+
+outer = NeoPixel(Pin(OUTER_PIN, Pin.OUT), clockface.OUTER)
+inner = NeoPixel(Pin(INNER_PIN, Pin.OUT), clockface.INNER)
+clock = timekeeping.Clock(time.ticks_ms, time.ticks_diff)
+uptime = timekeeping.Elapsed(time.ticks_ms, time.ticks_diff)  # since start-up, in ms
+face = clockface.Face()
+rings = strips.Rings(outer, inner)
+wlan = net.wifi()
+
+
+class State:
+    def __init__(self):
+        self.settings = store.load()
+        self.wifi_changed = False
+        self.ap = None  # the setup network, while it's up
+        self.dns = None  # its DNS task
+        self.ip = None
+        self.last_sync = None  # uptime.ms() at the last good sync
+        self.frame_ms = None  # average work per frame over the last report
+        self.dirty_at = None  # ticks of the latest unsaved settings change
+        self.dirty_since = None  # and of the oldest
+        self.wifi_lost = False  # set by health() when the connection drops
+        self.rejoin = False  # set by watch_link() to leave WiFi and join again
+        self.rejoining = False  # until keep_time() has joined again after that
+        self.fps = None  # frames a second over the last report
+        self.check_ms = None  # the last link check's round trip, None if it failed
+        self.rendered = time.ticks_ms()  # when render() last drew a frame
+        self.start_reason = start_reason()
+
+
+def start_reason():
+    """Why the board started, from a note left by restart() or the chip's reset cause."""
+    try:
+        with open(RESTART_NOTE) as f:
+            note = f.read().strip()
+        os.remove(RESTART_NOTE)
+    except OSError:
+        note = None
+    if note:  # written just before a planned restart, and removed here, so it can't be stale
+        return "after " + note
+    cause = machine.reset_cause()
+    if cause == machine.WDT_RESET:
+        return "after the watchdog"
+    if cause == machine.PWRON_RESET:
+        return "at power-up"
+    return "after a reset (cause %d)" % cause
+
+
+def rtc_unix_ms():
+    """The RTC's time in unix ms, or None if it hasn't been set since power-up."""
+    if time.gmtime()[0] < 2026:
+        return None
+    return time.time_ns() // 1000000 + EPOCH_S * 1000
+
+
+def rtc_set(unix_ms):
+    t = time.gmtime(unix_ms // 1000 - EPOCH_S)
+    machine.RTC().datetime((t[0], t[1], t[2], t[6], t[3], t[4], t[5], (unix_ms % 1000) * 1000))
+
+
+state = State()
+print("started", state.start_reason)
+store.apply(state.settings, face.config)
+_rtc = rtc_unix_ms()
+if _rtc is not None:
+    clock.set(_rtc, time.ticks_ms())  # good to a second or so; the first sync corrects it
+    print("time from the RTC")
+
+
+def on_settings(clean):
+    """Changes from the page show at once; they're saved by persist() once they settle."""
+    state.settings.update(clean)
+    store.apply(state.settings, face.config)
+    state.dirty_at = time.ticks_ms()
+    if state.dirty_since is None:
+        state.dirty_since = state.dirty_at
+
+
+def save_settings():
+    state.dirty_at = state.dirty_since = None
+    try:
+        store.save(state.settings)
+        print("settings saved")
+    except Exception as e:  # flash trouble: keep the change and try again later
+        print("settings: couldn't save:", repr(e))
+        state.dirty_at = state.dirty_since = time.ticks_ms()
+
+
+def on_wifi(ssid, password):
+    state.settings["wifi_ssid"] = ssid
+    state.settings["wifi_password"] = password
+    save_settings()
+    state.wifi_changed = True
+    print("wifi details saved for", ssid)
+
+
+def on_password(page_hash):
+    state.settings["page_hash"] = page_hash
+    save_settings()
+    print("page password changed")
+
+
+def status():
+    rows = []
+    if state.ap is not None:
+        rows.append(("WiFi", "setup network %s is open" % store.SETUP_SSID))
+    if state.ip:
+        rows.append(("On WiFi", "%s as %s, signal %s" % (state.settings["wifi_ssid"], state.ip,
+                                                        signal())))
+    elif state.settings["wifi_ssid"]:
+        rows.append(("WiFi", "trying %s" % state.settings["wifi_ssid"]))
+    if state.last_sync is not None:
+        minutes = (uptime.ms() - state.last_sync) // 60000
+        rows.append(("Time", "synced %d min ago" % minutes))
+    elif clock.synced:
+        rows.append(("Time", "carried over from before the restart, not synced yet"))
+    else:
+        rows.append(("Time", "not synced yet"))
+    if state.frame_ms is not None:
+        rows.append(("Frame work", "%.1f ms of %d" % (state.frame_ms, FRAME_MS)))
+    rows.append(("Running", "%s, started %s" % (ago(uptime.ms()),
+                                                state.start_reason)))
+    rows.append(("Memory", "%d KB free for WiFi, %d KB for the clock" % (
+        system_heap()[1] // 1024, gc.mem_free() // 1024)))
+    trouble = journal.summary(time.time())
+    if trouble:
+        rows.append(("WiFi trouble", trouble))
+    return rows
+
+
+def rssi():
+    if not state.ip:
+        return None
+    try:
+        return wlan.status("rssi")
+    except (OSError, ValueError):
+        return None
+
+
+def signal():
+    r = rssi()
+    if r is None:
+        return "unknown"
+    return "%d dBm (%s)" % (r, "good" if r >= -60 else "fair" if r >= -70 else "weak")
+
+
+def metrics():
+    """Readings for /metrics, as (name, value, kind) with kind "gauge" or "counter". Nothing
+    here is private: no names, addresses or settings."""
+    largest, free = system_heap()
+    synced = state.last_sync is not None
+    rows = [
+        ("neoclock_uptime_seconds", uptime.ms() // 1000, "gauge"),
+        ("neoclock_frames_per_second", state.fps, "gauge"),
+        ("neoclock_frame_work_ms", state.frame_ms, "gauge"),
+        ("neoclock_gc_free_bytes", gc.mem_free(), "gauge"),
+        ("neoclock_gc_used_bytes", gc.mem_alloc(), "gauge"),
+        ("neoclock_system_heap_free_bytes", free, "gauge"),
+        ("neoclock_system_heap_largest_block_bytes", largest, "gauge"),
+        ("neoclock_wifi_connected", 1 if state.ip else 0, "gauge"),
+        ("neoclock_wifi_rssi_dbm", rssi(), "gauge"),
+        ("neoclock_link_check_ms", state.check_ms, "gauge"),
+        ("neoclock_time_synced", 1 if synced else 0, "gauge"),
+        ("neoclock_time_since_sync_seconds",
+         (uptime.ms() - state.last_sync) // 1000 if synced else None, "gauge"),
+    ]
+    for name in link.Journal.NAMES:
+        rows.append(("neoclock_link_%s_total" % name, journal.counts[name], "counter"))
+    return rows
+
+
+def ago(ms):
+    minutes = ms // 60000
+    if minutes < 60:
+        return "%d min" % minutes
+    if minutes < 48 * 60:
+        return "%d h" % (minutes // 60)
+    return "%d days" % (minutes // 1440)
+
+
+def system_heap():
+    """(largest free block, total free) in the system heap that WiFi allocates from."""
+    largest = free = 0
+    for _, region_free, region_largest, _ in esp32.idf_heap_info(esp32.HEAP_DATA):
+        free += region_free
+        largest = max(largest, region_largest)
+    return largest, free
+
+
+def recalled():
+    """What was kept in RTC memory, which survives a restart but not a power cut: the page's
+    sessions ("s") and the link journal ("l"), as JSON."""
+    try:
+        data = json.loads(machine.RTC().memory().decode())
+        return data if isinstance(data, dict) else {}
+    except (ValueError, UnicodeError):
+        return {}
+
+
+def keep(sessions=None):
+    """Writes the sessions and the link journal to RTC memory."""
+    if sessions is None:
+        sessions = app.sessions
+    machine.RTC().memory(json.dumps({"s": sessions, "l": journal.data()}))
+    journal.changed = False
+
+
+def kept_sessions(data):
+    sessions = data.get("s")
+    if not isinstance(sessions, list):
+        return []
+    return [t for t in sessions if isinstance(t, str) and len(t) == 32
+            and all(c in "0123456789abcdef" for c in t)]
+
+
+_kept = recalled()
+journal = link.Journal(_kept.get("l"))
+app = web.App(lambda: state.settings, on_settings, on_wifi, status, kept_sessions(_kept), keep,
+              metrics=lambda: metrics(), on_password=on_password)
+del _kept
+
+
+def show_waiting(ticks):
+    """Before the first sync: one dim segment circling the outer ring every 2 s. It's white while
+    joining WiFi, and the inner ring circles too while the setup network is open."""
+    outer.fill((0, 0, 0))
+    inner.fill((0, 0, 0))
+    outer[(ticks // 33) % clockface.OUTER] = (4, 4, 4)
+    if state.ap is not None:
+        inner[(ticks // 83) % clockface.INNER] = (4, 4, 4)
+    outer.write()
+    inner.write()
+
+
+async def render():
+    last = time.ticks_ms()
+    due = last
+    report_at = time.ticks_add(last, STATS_MS)
+    frames = busy = worst = 0
+    while True:
+        start = time.ticks_ms()
+        dt = time.ticks_diff(start, last)
+        last = start
+        state.rendered = start
+        try:
+            local = clock.local_ms_of_day()
+            if local is None:
+                show_waiting(start)
+            else:
+                face.update(local, dt)
+                rings.show(face.lit())
+        except MemoryError:
+            gc.collect()  # skip a frame rather than stop; health() restarts the board if it lasts
+        work = time.ticks_diff(time.ticks_ms(), start)
+        frames += 1
+        busy += work
+        worst = max(worst, work)
+        if time.ticks_diff(start, report_at) >= 0:
+            state.frame_ms = busy / frames
+            state.fps = frames * 1000 // STATS_MS
+            largest, free = system_heap()
+            print("frames: %d, %.1f ms average work, %d ms worst; clock heap %d of %d KB free, "
+                  "system heap %d KB free, largest block %d KB" % (
+                      frames, busy / frames, worst, gc.mem_free() // 1024,
+                      (gc.mem_free() + gc.mem_alloc()) // 1024, free // 1024, largest // 1024))
+            report_at = time.ticks_add(report_at, STATS_MS)
+            frames = busy = worst = 0
+        # Pace by deadline: each frame is due FRAME_MS after the last one was. Sleeps on the
+        # ESP32 run in 10 ms steps, so one that runs long makes the next one shorter, and the
+        # average rate holds. After a long stall, start counting again rather than catch up.
+        due = time.ticks_add(due, FRAME_MS)
+        wait = time.ticks_diff(due, time.ticks_ms())
+        if wait < -FRAME_MS:
+            due = time.ticks_ms()
+            wait = 0
+        await asyncio.sleep_ms(max(0, wait))
+
+
+def open_setup():
+    if state.ap is None:
+        state.ap, ip = net.access_point(store.SETUP_SSID, store.SETUP_PASSWORD, web.SETUP_IP)
+        app.setup_mode = True
+        state.dns = asyncio.create_task(dns.serve(ip))
+
+
+async def close_setup_later():
+    await asyncio.sleep_ms(SETUP_CLOSE_MS)  # let the phone load the "joining" page first
+    if state.ap is not None and state.ip:
+        state.dns.cancel()
+        net.stop_access_point(state.ap)
+        state.ap = state.dns = None
+        app.setup_mode = False
+
+
+async def wait(ms):
+    """Sleeps for ms, or until new WiFi details arrive or the connection drops; None waits only
+    for those."""
+    waited = 0
+    while not (state.wifi_changed or state.wifi_lost or state.rejoin) and (
+            ms is None or waited < ms):
+        await asyncio.sleep_ms(500)
+        waited += 500
+
+
+async def keep_time():
+    failures = 0
+    while True:
+        state.wifi_lost = False
+        if state.wifi_changed or state.rejoin:
+            state.rejoining = state.rejoin and not state.wifi_changed
+            state.wifi_changed = state.rejoin = False
+            failures = 0
+            state.ip = None
+            wlan.disconnect()
+            await asyncio.sleep_ms(1000)
+        ssid = state.settings["wifi_ssid"]
+        if not ssid:
+            open_setup()
+            await wait(None)
+            continue
+        if await net.connect(wlan, ssid, state.settings["wifi_password"]):
+            failures = 0
+            state.ip = wlan.ifconfig()[0]
+            if state.rejoining:
+                state.rejoining = False
+                journal.event(time.time(), "rejoined as %s" % state.ip)
+            if state.ap is not None:
+                asyncio.create_task(close_setup_later())
+            pause = RETRY_MS
+            sample = await net.ntp_time(NTP_HOST)
+            if sample is not None:
+                correction = clock.set(*sample)
+                state.last_sync = uptime.ms()
+                rtc_set(clock.now_ms())
+                if correction is None:
+                    print("time synced")
+                else:
+                    print("time resynced, corrected by", correction, "ms")
+                pause = RESYNC_MS
+        else:
+            state.ip = None
+            failures += 1
+            if failures >= SETUP_AFTER:
+                open_setup()
+            pause = RETRY_MS
+        await wait(pause)
+
+
+async def watch_link():
+    """Checks every link.CHECK_MS that the router still answers, while the clock thinks it's on
+    WiFi, and does what link.Watch says when it doesn't."""
+    watch = link.Watch(journal)
+    while True:
+        await asyncio.sleep_ms(link.CHECK_MS)
+        if not state.ip or state.rejoin:
+            continue
+        try:
+            server = wlan.ifconfig()[3]
+        except OSError:
+            continue
+        state.check_ms = await net.dns_check(server)
+        if not state.ip:  # dropped while it waited; keep_time() is on it
+            continue
+        action = watch.result(state.check_ms is not None, time.time())
+        if action == link.REJOIN:
+            state.rejoin = True
+        elif action == link.RESTART:
+            restart("the router stopped answering")
+
+
+async def persist():
+    """Saves settings once they've stopped changing for SAVE_DELAY_MS, so dragging a slider
+    doesn't write the flash at every step, and at least every SAVE_LATEST_MS while they keep
+    changing."""
+    while True:
+        await asyncio.sleep_ms(250)
+        if state.dirty_at is None:
+            continue
+        now = time.ticks_ms()
+        if (time.ticks_diff(now, state.dirty_at) >= SAVE_DELAY_MS
+                or time.ticks_diff(now, state.dirty_since) >= SAVE_LATEST_MS):
+            save_settings()
+
+
+def restart(reason):
+    """Restarts the board, keeping the settings, the time and a note of why."""
+    print("restarting:", reason)
+    try:
+        if state.dirty_at is not None:
+            store.save(state.settings)
+        if clock.synced:
+            rtc_set(clock.now_ms())
+        with open(RESTART_NOTE, "w") as f:
+            f.write(reason)
+        keep()
+    except Exception as e:
+        print("restart:", repr(e))
+    machine.reset()
+
+
+async def health(wdt, server):
+    """Feeds the watchdog while the render loop and the page's accept loop are running, and
+    restarts the board if the system heap stays short."""
+    short = quiet = 0  # short checks in a row, and of those, in a row with the page quiet
+    served = app.served
+    while True:
+        await asyncio.sleep_ms(HEALTH_MS)
+        uptime.ms()  # keeps it counting past the ticks' 6-day limit
+        now = time.ticks_ms()
+        if time.ticks_diff(now, state.rendered) > STALLED_MS:
+            restart("the render loop stopped")
+        if time.ticks_diff(now, app.alive) > STALLED_MS or server.task.done():
+            restart("the settings page stopped")
+        largest, _ = system_heap()
+        busy = app.served - served >= BUSY_REQUESTS
+        served = app.served
+        if largest < LOW_SYSTEM_HEAP:
+            short += 1
+            quiet = 0 if busy else quiet + 1
+            if short == 1:
+                print("system heap short: largest free block", largest)
+        else:
+            short = quiet = 0
+        if quiet >= LOW_HEAP_CHECKS or short >= LOW_HEAP_BUSY_CHECKS:
+            restart("running short of memory")
+        if state.ip and not wlan.isconnected():
+            journal.count("lost")
+            journal.event(time.time(), "connection lost")
+            state.ip = None
+            state.wifi_lost = True
+        if journal.changed:
+            try:
+                keep()
+            except Exception as e:  # RTC memory is a convenience
+                print("couldn't keep the link journal:", repr(e))
+        wdt.feed()
+
+
+async def main(wdt):
+    server = await web.serve(app)
+    await asyncio.gather(render(), keep_time(), watch_link(), persist(), health(wdt, server))
+
+
+def blank():
+    outer.fill((0, 0, 0))
+    inner.fill((0, 0, 0))
+    outer.write()
+    inner.write()
+
+
+def start_webrepl():
+    """Starts WebREPL on port 8266 if the board has a webrepl_cfg.py with its password (#16). It
+    serves the REPL and file transfers alongside the clock; Ctrl+C there stops the clock as it
+    does over USB."""
+    try:
+        import webrepl_cfg  # noqa: F401  only checks it's there; webrepl reads the password
+    except ImportError:
+        return
+    try:
+        import webrepl
+        webrepl.start()
+    except Exception as e:  # the clock runs without it
+        print("webrepl:", repr(e))
+
+
+start_webrepl()
+watchdog = machine.WDT(timeout=WATCHDOG_MS)
+try:
+    asyncio.run(main(watchdog))
+except KeyboardInterrupt:
+    # Stopped from the REPL: give the board back to the person at it. The watchdog can't be
+    # stopped, only slowed down, so it gets a day.
+    machine.WDT(timeout=86400000)
+    if state.dirty_at is not None:
+        save_settings()
+    blank()
+    print("stopped")
+except Exception as e:
+    sys.print_exception(e)
+    restart("a crash: %r" % e)
