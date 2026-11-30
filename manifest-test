@@ -1,9 +1,9 @@
-ed25519 k1 aa1862ce03862c42a1474cd8d890c60817a9185be134b135a3ab45a46a924bdfd8e0d0353c3c7e1cb400e3a172ef5b44366ab8f620e77c07509411ccff103e03
+ed25519 k1 ed8f62229a3d25a7fed2451c2749a6e983145bd8a6bcea757bd170e6a940443cb4fec5cb788c9204fb1a7c08a2210bdc22323ec6cd9aebef0cccecc01a12f305
 {
   "format": 1,
-  "version": 1,
-  "label": "First release",
-  "source": "3ae431f",
+  "version": 2,
+  "label": "Runs from a slot",
+  "source": "3ec3836",
   "board": "ESP32_GENERIC_C3",
   "mpy": "6.3",
   "needs_updater": 1,
@@ -39,9 +39,9 @@ ed25519 k1 aa1862ce03862c42a1474cd8d890c60817a9185be134b135a3ab45a46a924bdfd8e0d
       "sha256": "b051cee43592ebf12214a36ef6b38b09da41a0c5beeaf8474790ab1f423c868b"
     },
     {
-      "path": "main.py",
-      "size": 21058,
-      "sha256": "a18472337b9534abaf4aa7cca77072282ba6cb8971ed4af2ef390dd2605bd303"
+      "path": "main.mpy",
+      "size": 8529,
+      "sha256": "6ed5ef070d5a3229753a8608615cbcecaf538fe2f8036953befbb55592813d64"
     },
     {
       "path": "net.mpy",
