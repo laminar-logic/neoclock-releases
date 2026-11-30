@@ -1,9 +1,9 @@
-ed25519 k1 ed8f62229a3d25a7fed2451c2749a6e983145bd8a6bcea757bd170e6a940443cb4fec5cb788c9204fb1a7c08a2210bdc22323ec6cd9aebef0cccecc01a12f305
+ed25519 k1 103f76cb66b3886571ac87c9c410a35ad08f8ff2db6ff5794fce51525da5a16a9d6763c435b3de98c05bcea0cbcdde981d5abcabd64b211c6d4cdc722588a40d
 {
   "format": 1,
-  "version": 2,
-  "label": "Runs from a slot",
-  "source": "3ec3836",
+  "version": 3,
+  "label": "Update status and Check now",
+  "source": "dbec8be",
   "board": "ESP32_GENERIC_C3",
   "mpy": "6.3",
   "needs_updater": 1,
@@ -40,8 +40,8 @@ ed25519 k1 ed8f62229a3d25a7fed2451c2749a6e983145bd8a6bcea757bd170e6a940443cb4fec
     },
     {
       "path": "main.mpy",
-      "size": 8529,
-      "sha256": "6ed5ef070d5a3229753a8608615cbcecaf538fe2f8036953befbb55592813d64"
+      "size": 9358,
+      "sha256": "2a36817fda1d19bc7809a5450ac78ad3f4ef3a1d0ff94c2bb66d898a7a866f78"
     },
     {
       "path": "net.mpy",
@@ -50,8 +50,8 @@ ed25519 k1 ed8f62229a3d25a7fed2451c2749a6e983145bd8a6bcea757bd170e6a940443cb4fec
     },
     {
       "path": "page.html.gz",
-      "size": 3309,
-      "sha256": "1bc8a674f3e66623fec687af76e046b1bb43d0307630742f97ea4278d54d752f"
+      "size": 3451,
+      "sha256": "ae98bd5d7153434e1b73e4c30399dae08baef399ad0376049bc6de228e60b4a9"
     },
     {
       "path": "settings.mpy",
@@ -70,8 +70,23 @@ ed25519 k1 ed8f62229a3d25a7fed2451c2749a6e983145bd8a6bcea757bd170e6a940443cb4fec
     },
     {
       "path": "web.mpy",
-      "size": 8531,
-      "sha256": "4dcfdb41b46bed7ed943a1b2155ca5df61a337f10a69b65b4b337249f149a36e"
+      "size": 8694,
+      "sha256": "59bbb2368335a38d15bb9cef8d2277cf82f333cf8342bba193562fc2bba80d37"
     }
-  ]
+  ],
+  "updater": {
+    "version": 1,
+    "files": [
+      {
+        "path": "ed25519.mpy",
+        "size": 3936,
+        "sha256": "8b9acebf587a85098ad9b6acad6d4e80c40702b6d648f197da00cc8e6d765b5b"
+      },
+      {
+        "path": "updater.mpy",
+        "size": 5604,
+        "sha256": "12bb4b1577b20899549b753c78e6e7b56fee6c97d5193fb07f85d03bfc121917"
+      }
+    ]
+  }
 }
