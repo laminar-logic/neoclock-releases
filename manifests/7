@@ -1,0 +1,92 @@
+ed25519 k1 b0f381b40a383e3bc411aaccccb46a683ff0d81764c6395049de79d5a8a70260d4bb4676661481e9a8571e074b768981919d43145c8f76cd1897d365fb54e50f
+{
+  "format": 1,
+  "version": 7,
+  "label": "Release in metrics, trial message",
+  "source": "ab9fd27",
+  "board": "ESP32_GENERIC_C3",
+  "mpy": "6.3",
+  "needs_updater": 1,
+  "files": [
+    {
+      "path": "clockface.mpy",
+      "size": 3056,
+      "sha256": "fde05cf1892ecaef8a64610577dccff3212a5a16523014b23f62bdf92250ecc4"
+    },
+    {
+      "path": "dns.mpy",
+      "size": 984,
+      "sha256": "5b53e8c1afa08c41013a094c2b061bff7cb410d573edc7efe6dc193ff1809df2"
+    },
+    {
+      "path": "icon.svg.gz",
+      "size": 617,
+      "sha256": "fd1e199df3c50282d9f3667cf0547632e3b6eca330cfbd44f960713b7df8ec7c"
+    },
+    {
+      "path": "link.mpy",
+      "size": 1902,
+      "sha256": "e079c2de4c1b99a62d9cda88043e46520516913daee9d44ef19afa2b3750490d"
+    },
+    {
+      "path": "login.html.gz",
+      "size": 706,
+      "sha256": "c7a6759cef25c0f38374a9929dcb897bfdd5d70e8728caaa91afcd44f01914bc"
+    },
+    {
+      "path": "logo.svg.gz",
+      "size": 3044,
+      "sha256": "b051cee43592ebf12214a36ef6b38b09da41a0c5beeaf8474790ab1f423c868b"
+    },
+    {
+      "path": "main.mpy",
+      "size": 9980,
+      "sha256": "b7266243add466e6bf9a1d0914f6634d6a8b76da793d71cfaf5a8881317f7522"
+    },
+    {
+      "path": "net.mpy",
+      "size": 1985,
+      "sha256": "8e65e5da6440c72617a040f20717001cfd3288d636d51e5845aa155e6347bfd0"
+    },
+    {
+      "path": "page.html.gz",
+      "size": 4589,
+      "sha256": "67be7d8e8dd61462ea612a873fe5bd29ae400caf2ef0d0d6ca06d3e973ff004e"
+    },
+    {
+      "path": "settings.mpy",
+      "size": 3506,
+      "sha256": "8d04f24acb282414f17c404de122aa1b8b10c1d2fdfd4e39274b3cbcb3f37e39"
+    },
+    {
+      "path": "strips.mpy",
+      "size": 645,
+      "sha256": "0e5229eb47b6ce7fb447b1060975200ba7a156a6070a57899c2688c1f05d62e9"
+    },
+    {
+      "path": "timekeeping.mpy",
+      "size": 1574,
+      "sha256": "22c05e68e7632a9f6760a5d37696355235e2c4750742db5e62019e36ddb26a00"
+    },
+    {
+      "path": "web.mpy",
+      "size": 8926,
+      "sha256": "39690e9b9f5892239cfee32765f337d8b4f032c83a4b2613313d5568adf4d133"
+    }
+  ],
+  "updater": {
+    "version": 4,
+    "files": [
+      {
+        "path": "ed25519.mpy",
+        "size": 3936,
+        "sha256": "8b9acebf587a85098ad9b6acad6d4e80c40702b6d648f197da00cc8e6d765b5b"
+      },
+      {
+        "path": "updater.mpy",
+        "size": 5753,
+        "sha256": "ac0262a68ef1420ad57bcc5f28aa0ec8361c1caf203a695cff419bbedeecac15"
+      }
+    ]
+  }
+}

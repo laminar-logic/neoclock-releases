@@ -1,9 +1,9 @@
-ed25519 k1 04a0bb710ee83470737bc7b6a5509458addd495f732e52dfce1d63e6a54ff2da0fc45f42a15b8f27a298ac2de48fd5ef02f5f50f9e496628e3b6e635009acc0a
+ed25519 k1 b0f381b40a383e3bc411aaccccb46a683ff0d81764c6395049de79d5a8a70260d4bb4676661481e9a8571e074b768981919d43145c8f76cd1897d365fb54e50f
 {
   "format": 1,
-  "version": 6,
-  "label": "Clock names and setup address",
-  "source": "1798bbc",
+  "version": 7,
+  "label": "Release in metrics, trial message",
+  "source": "ab9fd27",
   "board": "ESP32_GENERIC_C3",
   "mpy": "6.3",
   "needs_updater": 1,
@@ -40,8 +40,8 @@ ed25519 k1 04a0bb710ee83470737bc7b6a5509458addd495f732e52dfce1d63e6a54ff2da0fc45
     },
     {
       "path": "main.mpy",
-      "size": 9772,
-      "sha256": "826b85214a038ea97f3d4983a6aec35e9d5fbc31fbdf470b6899763edbe8b267"
+      "size": 9980,
+      "sha256": "b7266243add466e6bf9a1d0914f6634d6a8b76da793d71cfaf5a8881317f7522"
     },
     {
       "path": "net.mpy",
