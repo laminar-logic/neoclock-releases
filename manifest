@@ -1,9 +1,9 @@
-ed25519 k1 9b15a998b51270433c4f0aa9747f0a47fba2b24a16a90fb0ec4f4ab5865aca7c6cf82bbad5ad01b69d0b24359e26efeaaf05d4bc1859d691adb3827cd4b9ae0c
+ed25519 k1 04a0bb710ee83470737bc7b6a5509458addd495f732e52dfce1d63e6a54ff2da0fc45f42a15b8f27a298ac2de48fd5ef02f5f50f9e496628e3b6e635009acc0a
 {
   "format": 1,
-  "version": 5,
-  "label": "Updater 3",
-  "source": "c15910b",
+  "version": 6,
+  "label": "Clock names and setup address",
+  "source": "1798bbc",
   "board": "ESP32_GENERIC_C3",
   "mpy": "6.3",
   "needs_updater": 1,
@@ -40,18 +40,18 @@ ed25519 k1 9b15a998b51270433c4f0aa9747f0a47fba2b24a16a90fb0ec4f4ab5865aca7c6cf82
     },
     {
       "path": "main.mpy",
-      "size": 9517,
-      "sha256": "015abe0a821bb2caf725ad65ace0a7303a1de3a917da33570f4999ea3f2ed404"
+      "size": 9772,
+      "sha256": "826b85214a038ea97f3d4983a6aec35e9d5fbc31fbdf470b6899763edbe8b267"
     },
     {
       "path": "net.mpy",
-      "size": 1880,
-      "sha256": "d3ab00b96dd092e672e1688a063b8c5a3cd1b4b96c0e50f5a0d2259e2680504b"
+      "size": 1985,
+      "sha256": "8e65e5da6440c72617a040f20717001cfd3288d636d51e5845aa155e6347bfd0"
     },
     {
       "path": "page.html.gz",
-      "size": 3451,
-      "sha256": "ae98bd5d7153434e1b73e4c30399dae08baef399ad0376049bc6de228e60b4a9"
+      "size": 4589,
+      "sha256": "67be7d8e8dd61462ea612a873fe5bd29ae400caf2ef0d0d6ca06d3e973ff004e"
     },
     {
       "path": "settings.mpy",
@@ -70,12 +70,12 @@ ed25519 k1 9b15a998b51270433c4f0aa9747f0a47fba2b24a16a90fb0ec4f4ab5865aca7c6cf82
     },
     {
       "path": "web.mpy",
-      "size": 8694,
-      "sha256": "59bbb2368335a38d15bb9cef8d2277cf82f333cf8342bba193562fc2bba80d37"
+      "size": 8926,
+      "sha256": "39690e9b9f5892239cfee32765f337d8b4f032c83a4b2613313d5568adf4d133"
     }
   ],
   "updater": {
-    "version": 3,
+    "version": 4,
     "files": [
       {
         "path": "ed25519.mpy",
@@ -84,8 +84,8 @@ ed25519 k1 9b15a998b51270433c4f0aa9747f0a47fba2b24a16a90fb0ec4f4ab5865aca7c6cf82
       },
       {
         "path": "updater.mpy",
-        "size": 5656,
-        "sha256": "e578c573420a01c666c6c2fe2f1195549c98b93b5c20d4938459547ca6e16302"
+        "size": 5753,
+        "sha256": "ac0262a68ef1420ad57bcc5f28aa0ec8361c1caf203a695cff419bbedeecac15"
       }
     ]
   }
